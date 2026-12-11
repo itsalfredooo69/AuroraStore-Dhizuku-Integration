@@ -21,7 +21,17 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon :app:assembleVanillaDebug
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon :app:assembleVanillaDebug > gradle-build.log 2>&1
+          result=$?
+          cat gradle-build.log
+          if [ "$result" -ne 0 ]; then
+            summary="$(tail -n 50 gradle-build.log | tr '\n' ' ' | sed -e 's/%/%25/g' -e 's/::/%3A%3A/g')"
+            echo "::error title=Gradle build failed::$summary"
+            exit "$result"
+          fi
 
       - name: Save APK for download
         uses: actions/upload-artifact@v4
