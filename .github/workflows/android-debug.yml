@@ -20,6 +20,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v5
 
+      - name: Mark checkout as safe for Git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Build debug APK
         shell: bash
         run: |
