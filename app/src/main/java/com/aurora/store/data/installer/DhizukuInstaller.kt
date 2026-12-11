@@ -70,7 +70,9 @@ class DhizukuInstaller @Inject constructor(
                 if (!installPackage(download, library.packageName)) return
             }
         }
-        installPackage(download, download.packageName)
+        // An empty shared-library name resolves to the app's own APK directory. Passing the
+        // package name here incorrectly treated the app as a library and looked under libraries/.
+        installPackage(download, sharedLibPackageName = "")
     }
 
     private fun installPackage(download: Download, sharedLibPackageName: String): Boolean {
