@@ -29,9 +29,10 @@ jobs:
           : "${ANDROID_HOME:?GitHub runner did not set ANDROID_HOME}"
           sdkmanager_path="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           : "${sdkmanager_path:?sdkmanager was not found under ANDROID_HOME}"
-          set +o pipefail
-          yes | "$sdkmanager_path" --licenses >/dev/null
-          set -o pipefail
+          yes_file="$(mktemp)"
+          printf 'y\\n%.0s' {1..100} > "$yes_file"
+          "$sdkmanager_path" --licenses < "$yes_file"
+          rm -f "$yes_file"
           "$sdkmanager_path" 'platforms;android-37' 'build-tools;37.0.0'
 
       - name: Set up Gradle
