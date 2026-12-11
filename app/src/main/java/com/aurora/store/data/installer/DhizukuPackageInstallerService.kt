@@ -121,7 +121,8 @@ internal class DhizukuPackageInstallerUserService(private val context: Context) 
     )
 
     init {
-        attachInterface(this, DESCRIPTOR)
+        // This Binder exposes a hand-written Parcel protocol, not an AIDL IInterface.
+        attachInterface(null, DESCRIPTOR)
     }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
