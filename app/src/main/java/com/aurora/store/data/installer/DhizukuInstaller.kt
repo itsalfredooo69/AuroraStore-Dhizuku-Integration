@@ -138,21 +138,40 @@ class DhizukuInstaller @Inject constructor(
     /** Runs an argv command in Dhizuku's owner process and streams APK bytes over stdin. */
     private fun exec(command: List<String>, input: File? = null): Result<String> = runCatching {
         val process = Dhizuku.newProcess(command.toTypedArray(), null, null)
+        val outputText = StringBuilder()
+        val errorText = StringBuilder()
 
-        // `pm install-write` waits for the full stream before producing output.
-        if (input != null) {
-            process.outputStream.use { output -> input.inputStream().use { it.copyTo(output) } }
+        // Dhizuku bridges each process stream over a Binder-backed pipe. Drain both output
+        // pipes before writing stdin: pm can exit early on a command/session error, and without
+        // readers we lose the useful stderr and only report the resulting EPIPE from the APK copy.
+        val outputReader = Thread {
+            runCatching { process.inputStream.bufferedReader().use { outputText.append(it.readText()) } }
+        }.apply { start() }
+        val errorReader = Thread {
+            runCatching { process.errorStream.bufferedReader().use { errorText.append(it.readText()) } }
+        }.apply { start() }
+
+        val inputFailure = if (input == null) {
+            null
+        } else {
+            runCatching {
+                process.outputStream.use { output -> input.inputStream().use { it.copyTo(output) } }
+            }.exceptionOrNull()
         }
 
-        val errors = StringBuilder()
-        val errorReader = Thread {
-            runCatching { process.errorStream.bufferedReader().use { errors.append(it.readText()) } }
-        }.apply { start() }
-        val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
         val exitCode = process.waitFor()
+        outputReader.join(STREAM_TIMEOUT_MS)
         errorReader.join(STREAM_TIMEOUT_MS)
-        val error = errors.toString().trim()
-        if (exitCode != 0) throw IOException(error.ifBlank { output.ifBlank { "pm exited $exitCode" } })
+        val output = outputText.toString().trim()
+        val error = errorText.toString().trim()
+        val details = error.ifBlank { output }
+
+        if (exitCode != 0) {
+            throw IOException(details.ifBlank { inputFailure?.localizedMessage ?: "pm exited $exitCode" }, inputFailure)
+        }
+        if (inputFailure != null) {
+            throw IOException(details.ifBlank { inputFailure.localizedMessage ?: "Failed to stream APK to pm" }, inputFailure)
+        }
         output.ifBlank { error }
     }
 }
