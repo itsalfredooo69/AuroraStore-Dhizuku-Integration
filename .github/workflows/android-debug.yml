@@ -13,30 +13,12 @@ jobs:
   build:
     name: Build vanilla debug APK
     runs-on: ubuntu-latest
+    container:
+      # Match the Android/JDK image used by this repository's GitLab build job.
+      image: theimpulson/gitlab-ci-android:latest
     steps:
       - name: Check out source
         uses: actions/checkout@v5
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Install Android SDK 37 packages
-        shell: bash
-        run: |
-          : "${ANDROID_HOME:?GitHub runner did not set ANDROID_HOME}"
-          sdkmanager_path="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          : "${sdkmanager_path:?sdkmanager was not found under ANDROID_HOME}"
-          yes_file="$(mktemp)"
-          printf 'y\\n%.0s' {1..100} > "$yes_file"
-          "$sdkmanager_path" --licenses < "$yes_file"
-          rm -f "$yes_file"
-          "$sdkmanager_path" 'platforms;android-37' 'build-tools;37.0.0'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
 
       - name: Build debug APK
         run: ./gradlew --no-daemon :app:assembleVanillaDebug
