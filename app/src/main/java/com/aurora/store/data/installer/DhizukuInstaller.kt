@@ -86,11 +86,11 @@ class DhizukuInstaller @Inject constructor(
 
         val created = exec(
             listOf(
-                // The remote process is executed by Dhizuku's owner UID, not Aurora's UID.
-                // `pm -i` checks that the named installer package belongs to the caller, so
-                // passing Aurora's package name causes a SecurityException. Leave attribution
-                // unset; PackageInstaller will associate the session with the actual caller.
-                "pm", "install-create",
+                // Dhizuku.newProcess runs this command in the Dhizuku owner process. Android
+                // requires a non-null installer package that belongs to that caller UID; using
+                // Aurora's package failed AppOps.checkPackage, while omitting it crashes on some
+                // Android builds. Dhizuku exposes the active owner package after init().
+                "pm", "install-create", "-i", Dhizuku.getOwnerPackageName(),
                 "--user", android.os.Process.myUid().let { (it / 100_000).toString() },
                 "-r", "-S", files.sumOf(File::length).toString()
             )
