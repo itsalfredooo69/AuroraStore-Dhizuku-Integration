@@ -23,6 +23,7 @@ Aurora Store works exactly like a door or a browser, allowing you to log in to y
 - [Plexus](https://plexus.techlore.tech/) integration: Instantly see app compatibility without Google Play Services or with microG
 - Updates blacklisting: Ignore updates for specific apps
 - Download manager
+- Installer choices include Dhizuku and a pinned compatible third-party installer app (split APK support depends on the selected app)
 - Manual downloads: allows you to download older version of apps, provided
   - The APKs are available with Google
   - You know the version codes for older versions 

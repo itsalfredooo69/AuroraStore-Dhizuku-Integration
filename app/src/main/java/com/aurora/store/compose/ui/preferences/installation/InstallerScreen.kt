@@ -5,13 +5,18 @@
 
 package com.aurora.store.compose.ui.preferences.installation
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +28,7 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewWrapper
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +37,7 @@ import com.aurora.store.compose.composable.InstallerListItem
 import com.aurora.store.compose.composable.TopAppBar
 import com.aurora.store.compose.preview.ThemePreviewProvider
 import com.aurora.store.compose.ui.commons.MicroGInstallerPrerequisiteDialog
+import com.aurora.store.data.installer.CustomInstallerApp
 import com.aurora.store.data.installer.SessionInstaller
 import com.aurora.store.data.model.Installer
 import com.aurora.store.data.model.InstallerInfo
@@ -40,6 +47,7 @@ import com.aurora.store.viewmodel.preferences.InstallerViewModel
 fun InstallerScreen(viewModel: InstallerViewModel = hiltViewModel()) {
     val currentInstallerId by viewModel.currentInstaller.collectAsStateWithLifecycle()
     val availableInstallers by viewModel.availableInstallers.collectAsStateWithLifecycle()
+    val customInstallerApps by viewModel.customInstallerApps.collectAsStateWithLifecycle()
     val snackBarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(key1 = Unit) {
@@ -58,7 +66,9 @@ fun InstallerScreen(viewModel: InstallerViewModel = hiltViewModel()) {
         snackBarHostState = snackBarHostState,
         currentInstaller = Installer.entries[currentInstallerId],
         availableInstallers = availableInstallers,
-        onInstallerSelected = { installer -> viewModel.save(installer) }
+        customInstallerApps = customInstallerApps,
+        onInstallerSelected = { installer -> viewModel.save(installer) },
+        onCustomInstallerSelected = viewModel::saveCustomInstaller
     )
 }
 
@@ -67,10 +77,13 @@ private fun ScreenContent(
     snackBarHostState: SnackbarHostState = SnackbarHostState(),
     currentInstaller: Installer = Installer.SESSION,
     availableInstallers: List<InstallerInfo> = emptyList(),
-    onInstallerSelected: (installer: Installer) -> Unit = {}
+    customInstallerApps: List<CustomInstallerApp> = emptyList(),
+    onInstallerSelected: (installer: Installer) -> Unit = {},
+    onCustomInstallerSelected: (packageName: String) -> Unit = {}
 ) {
     val snackBarHostState = remember { snackBarHostState }
     var showMicroGPrerequisite by remember { mutableStateOf(false) }
+    var showCustomInstallerPicker by remember { mutableStateOf(false) }
 
     if (showMicroGPrerequisite) {
         MicroGInstallerPrerequisiteDialog(
@@ -79,6 +92,39 @@ private fun ScreenContent(
                 onInstallerSelected(Installer.MICROG)
             },
             onDismiss = { showMicroGPrerequisite = false }
+        )
+    }
+
+    if (showCustomInstallerPicker) {
+        AlertDialog(
+            onDismissRequest = { showCustomInstallerPicker = false },
+            title = { Text(stringResource(R.string.custom_installer_picker_title)) },
+            text = {
+                if (customInstallerApps.isEmpty()) {
+                    Text(stringResource(R.string.custom_installer_no_apps))
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+                        items(items = customInstallerApps, key = { it.packageName }) { app ->
+                            TextButton(
+                                onClick = {
+                                    showCustomInstallerPicker = false
+                                    onCustomInstallerSelected(app.packageName)
+                                }
+                            ) {
+                                Column {
+                                    Text(app.label)
+                                    Text(app.packageName)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCustomInstallerPicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
         )
     }
 
@@ -103,10 +149,10 @@ private fun ScreenContent(
                     installerInfo = installerInfo,
                     isSelected = installerInfo.installer == currentInstaller,
                     onClick = {
-                        if (installerInfo.installer == Installer.MICROG) {
-                            showMicroGPrerequisite = true
-                        } else {
-                            onInstallerSelected(installerInfo.installer)
+                        when (installerInfo.installer) {
+                            Installer.MICROG -> showMicroGPrerequisite = true
+                            Installer.CUSTOM -> showCustomInstallerPicker = true
+                            else -> onInstallerSelected(installerInfo.installer)
                         }
                     }
                 )

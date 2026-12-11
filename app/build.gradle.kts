@@ -243,6 +243,7 @@ dependencies {
     // Shizuku
     implementation(libs.rikka.shizuku.api)
     implementation(libs.rikka.shizuku.provider)
+    implementation(libs.iamr0s.dhizuku.api)
 
     // Test
     testImplementation(libs.junit)

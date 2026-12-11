@@ -17,11 +17,16 @@ import com.aurora.extensions.isMiuiOptimizationDisabled
 import com.aurora.extensions.observeAsStateFlow
 import com.aurora.store.R
 import com.aurora.store.data.installer.AppInstaller
+import com.aurora.store.data.installer.CustomInstallerApp
+import com.aurora.store.data.installer.DhizukuInstaller
 import com.aurora.store.data.model.Installer
 import com.aurora.store.data.model.InstallerInfo
 import com.aurora.store.util.Preferences
+import com.aurora.store.util.Preferences.PREFERENCE_CUSTOM_INSTALLER_PACKAGE
 import com.aurora.store.util.Preferences.PREFERENCE_INSTALLER_ID
 import com.aurora.store.util.save
+import com.rosan.dhizuku.api.Dhizuku
+import com.rosan.dhizuku.api.DhizukuRequestPermissionListener
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -66,6 +71,11 @@ class InstallerViewModel @Inject constructor(
     private val _availableInstallers = MutableStateFlow<List<InstallerInfo>>(emptyList())
     val availableInstallers = _availableInstallers.asStateFlow()
 
+    private val _customInstallerApps = MutableStateFlow<List<CustomInstallerApp>>(emptyList())
+    val customInstallerApps = _customInstallerApps.asStateFlow()
+
+    private var awaitingDhizukuGrant = false
+
     init {
         Shizuku.addBinderReceivedListenerSticky(this)
         Shizuku.addBinderDeadListener(this)
@@ -74,6 +84,7 @@ class InstallerViewModel @Inject constructor(
 
     private fun refreshInstallers() {
         viewModelScope.launch(Dispatchers.IO) {
+            _customInstallerApps.value = AppInstaller.getCustomInstallerApps(context)
             // Root is probed last: it waits on the root manager's prompt for as long as it shows
             _availableInstallers.value =
                 AppInstaller.getAvailableInstallersInfo(context, rootAccess = false)
@@ -110,8 +121,31 @@ class InstallerViewModel @Inject constructor(
      */
     fun onResumed() {
         refreshInstallers()
-        if (!awaitingShizukuGrant) return
-        if (AppInstaller.hasShizukuPerm(context)) save(Installer.SHIZUKU)
+        if (awaitingShizukuGrant && AppInstaller.hasShizukuPerm(context)) {
+            awaitingShizukuGrant = false
+            save(Installer.SHIZUKU)
+        }
+        if (awaitingDhizukuGrant && runCatching {
+                Dhizuku.init(context) && Dhizuku.isPermissionGranted()
+            }.getOrDefault(false)
+        ) {
+            awaitingDhizukuGrant = false
+            save(Installer.DHIZUKU)
+        }
+    }
+
+    fun saveCustomInstaller(packageName: String) {
+        viewModelScope.launch {
+            val app = AppInstaller.getCustomInstallerApps(context)
+                .firstOrNull { it.packageName == packageName }
+            if (app == null) {
+                _error.emit(context.getString(R.string.custom_installer_unavailable))
+                return@launch
+            }
+            context.save(PREFERENCE_CUSTOM_INSTALLER_PACKAGE, app.packageName)
+            refreshInstallers()
+            save(Installer.CUSTOM)
+        }
     }
 
     fun save(installer: Installer) {
@@ -153,6 +187,46 @@ class InstallerViewModel @Inject constructor(
                     } else {
                         Log.e(TAG, "Trying to set shizuku installer without appropriate setup")
                         _error.emit(context.getString(R.string.installer_shizuku_unavailable))
+                        return@launch
+                    }
+                }
+
+                Installer.DHIZUKU -> {
+                    if (!withContext(Dispatchers.IO) { DhizukuInstaller.isAvailable(context) }) {
+                        Log.e(TAG, "Trying to set Dhizuku installer without active device-owner service")
+                        _error.emit(context.getString(R.string.installer_dhizuku_unavailable))
+                        return@launch
+                    }
+                    if (!DhizukuInstaller.hasPermission(context)) {
+                        Log.i(TAG, "Requesting Dhizuku API permission")
+                        awaitingDhizukuGrant = true
+                        runCatching {
+                            Dhizuku.requestPermission(object : DhizukuRequestPermissionListener() {
+                                override fun onRequestPermission(grantResult: Int) {
+                                    awaitingDhizukuGrant = false
+                                    if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                                        save(Installer.DHIZUKU)
+                                    } else {
+                                        viewModelScope.launch {
+                                            _error.emit(context.getString(R.string.permissions_denied))
+                                        }
+                                    }
+                                }
+                            })
+                        }.onFailure {
+                            awaitingDhizukuGrant = false
+                            viewModelScope.launch {
+                                _error.emit(context.getString(R.string.installer_dhizuku_unavailable))
+                            }
+                        }
+                        return@launch
+                    }
+                }
+
+                Installer.CUSTOM -> {
+                    if (!AppInstaller.hasCustomInstaller(context)) {
+                        Log.e(TAG, "Trying to set a custom installer before selecting an app")
+                        _error.emit(context.getString(R.string.custom_installer_unavailable))
                         return@launch
                     }
                 }

@@ -48,7 +48,9 @@ class AppInstaller @Inject constructor(
     private val serviceInstaller: ServiceInstaller,
     private val amInstaller: AMInstaller,
     private val shizukuInstaller: ShizukuInstaller,
-    private val microGInstaller: MicroGInstaller
+    private val microGInstaller: MicroGInstaller,
+    private val dhizukuInstaller: DhizukuInstaller,
+    private val customInstaller: CustomInstaller
 ) {
 
     companion object {
@@ -73,6 +75,8 @@ class AppInstaller @Inject constructor(
             Installer.AM -> AMInstaller.installerInfo
             Installer.SHIZUKU -> ShizukuInstaller.installerInfo
             Installer.MICROG -> MicroGInstaller.installerInfo
+            Installer.DHIZUKU -> DhizukuInstaller.installerInfo
+            Installer.CUSTOM -> CustomInstaller.installerInfo
         }
 
         /**
@@ -97,7 +101,13 @@ class AppInstaller @Inject constructor(
             } else {
                 null
             },
-            if (hasMicroGCompanion(context)) MicroGInstaller.installerInfo else null
+            if (hasMicroGCompanion(context)) MicroGInstaller.installerInfo else null,
+            DhizukuInstaller.installerInfo,
+            CustomInstaller.installerInfo.copy(
+                provider = CustomInstaller.selectedPackage(context)
+                    .takeIf(String::isNotBlank)
+                    ?.let { runCatching { PackageUtil.getPackageLabel(context, it) }.getOrNull() }
+            )
         )
 
         /**
@@ -153,6 +163,10 @@ class AppInstaller @Inject constructor(
                     isOAndAbove && hasShizukuOrSui(context) && hasShizukuPerm(context)
 
                 Installer.MICROG -> false
+
+                Installer.DHIZUKU -> DhizukuInstaller.hasPermission(context)
+
+                Installer.CUSTOM -> false
             }
         }
 
@@ -223,6 +237,13 @@ class AppInstaller @Inject constructor(
         fun hasAppManager(context: Context): Boolean =
             PackageUtil.isInstalled(context, AMInstaller.AM_PACKAGE_NAME) or
                 PackageUtil.isInstalled(context, AMInstaller.AM_DEBUG_PACKAGE_NAME)
+
+        fun getCustomInstallerApps(context: Context): List<CustomInstallerApp> =
+            CustomInstaller.candidates(context)
+
+        fun hasCustomInstaller(context: Context): Boolean =
+            CustomInstaller.selectedPackage(context).isNotBlank() &&
+                PackageUtil.isInstalled(context, CustomInstaller.selectedPackage(context))
 
         /**
          * Whether anything here can serve the Shizuku installer — the official app, any fork of
@@ -313,6 +334,18 @@ class AppInstaller @Inject constructor(
 
             Installer.MICROG -> if (hasMicroGCompanion(context)) {
                 microGInstaller
+            } else {
+                defaultInstaller
+            }
+
+            Installer.DHIZUKU -> if (DhizukuInstaller.hasPermission(context)) {
+                dhizukuInstaller
+            } else {
+                defaultInstaller
+            }
+
+            Installer.CUSTOM -> if (hasCustomInstaller(context)) {
+                customInstaller
             } else {
                 defaultInstaller
             }
